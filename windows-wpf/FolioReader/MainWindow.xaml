@@ -1,0 +1,387 @@
+<Window x:Class="FolioReader.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="clr-namespace:FolioReader.Models"
+        Title="FolioReader — PDF Study Reader"
+        Width="1360" Height="860"
+        MinWidth="960" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        KeyDown="MainWindow_KeyDown"
+        Closed="MainWindow_Closed">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Top Application Bar -->
+        <Border Grid.Row="0" Background="{DynamicResource SidebarBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
+                Padding="16,10">
+            <DockPanel LastChildFill="False">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <TextBlock Text="FolioReader" FontSize="18" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="0,0,20,0"/>
+                    <Button Content="Library" Style="{StaticResource GhostButton}"
+                            Command="{Binding GoHomeCommand}" Margin="0,0,8,0"/>
+                    <Button Content="Open PDF" Style="{StaticResource PrimaryButton}"
+                            Command="{Binding OpenPdfCommand}" Margin="0,0,8,0"/>
+                    <Button Content="Add Folder" Style="{StaticResource GhostButton}"
+                            Command="{Binding AddFolderCommand}" Margin="0,0,8,0"/>
+                    <Button Content="Refresh" Style="{StaticResource GhostButton}"
+                            Command="{Binding RefreshFoldersCommand}"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Content="Original / Dark (Ctrl+D)" Style="{StaticResource GhostButton}"
+                            Command="{Binding ToggleOriginalDarkCommand}" Margin="0,0,8,0"/>
+                    <Button Content="Theme" Style="{StaticResource GhostButton}"
+                            Command="{Binding ToggleThemeCommand}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Dashboard View -->
+        <Grid Grid.Row="1">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsReadingView}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="250"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar -->
+            <Border Grid.Column="0" Background="{DynamicResource SidebarBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0"
+                    Padding="14">
+                <StackPanel>
+                    <TextBlock Text="Library Views" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="4,4,4,8"/>
+                    <Button Content="Recently Opened" Style="{StaticResource GhostButton}"
+                            HorizontalContentAlignment="Left" Margin="0,0,0,6"
+                            Command="{Binding SetDashboardSectionCommand}" CommandParameter="Recent"/>
+                    <Button Content="All PDFs" Style="{StaticResource GhostButton}"
+                            HorizontalContentAlignment="Left" Margin="0,0,0,6"
+                            Command="{Binding SetDashboardSectionCommand}" CommandParameter="All"/>
+                    <Button Content="Favourites" Style="{StaticResource GhostButton}"
+                            HorizontalContentAlignment="Left" Margin="0,0,0,16"
+                            Command="{Binding SetDashboardSectionCommand}" CommandParameter="Favorites"/>
+
+                    <TextBlock Text="Watched Folders" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="4,4,4,8"/>
+                    <ItemsControl ItemsSource="{Binding Folders}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="8,6" Margin="0,0,0,4" CornerRadius="6"
+                                        Background="{DynamicResource SurfaceAltBrush}">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="×" Padding="6,0"
+                                                Background="Transparent" BorderThickness="0"
+                                                Foreground="{DynamicResource TextMutedBrush}"
+                                                Command="{Binding DataContext.RemoveFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding PdfCount, StringFormat='{}{0} PDFs'}"
+                                                       FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="Bookmarks" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="4,16,4,8"/>
+                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Bookmarks}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource GhostButton}" Margin="0,0,0,4"
+                                            HorizontalContentAlignment="Left"
+                                            Command="{Binding DataContext.OpenBookmarkCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}">
+                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+
+            <!-- Dashboard Main Area -->
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="24">
+                <StackPanel MaxWidth="1100">
+                    <DockPanel Margin="0,0,0,18">
+                        <TextBlock Text="Study Library" FontSize="26" FontWeight="SemiBold" DockPanel.Dock="Left"/>
+                        <TextBox Width="280" Padding="10,7" VerticalAlignment="Center"
+                                 DockPanel.Dock="Right"
+                                 Background="{DynamicResource SurfaceBrush}"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                 Text="{Binding LibrarySearchQuery, UpdateSourceTrigger=PropertyChanged}"/>
+                    </DockPanel>
+
+                    <TextBlock Text="{Binding ErrorMessage}" Foreground="#DC2626" Margin="0,0,0,10">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <Trigger Property="Text" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <TextBlock Text="Continue Reading" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <ItemsControl ItemsSource="{Binding ContinueReadingItems}" Margin="0,0,0,24">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="245" Padding="14" Margin="0,0,12,12" CornerRadius="8"
+                                        Background="{DynamicResource SurfaceBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding ProgressLabel, StringFormat='Progress: {0}'}"
+                                                   FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                                                   Margin="0,0,0,8"/>
+                                        <ProgressBar Value="{Binding ProgressPercent, Mode=OneWay}" Maximum="100"
+                                                     Height="4" Margin="0,0,0,10"/>
+                                        <Button Content="Continue" Style="{StaticResource PrimaryButton}"
+                                                Command="{Binding DataContext.OpenDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="Documents" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <ListView ItemsSource="{Binding FilteredDocuments}"
+                              Background="{DynamicResource SurfaceBrush}"
+                              BorderBrush="{DynamicResource BorderSubtleBrush}"
+                              BorderThickness="1"
+                              Foreground="{DynamicResource TextPrimaryBrush}">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="PDF Name" Width="360" DisplayMemberBinding="{Binding FileName}"/>
+                                <GridViewColumn Header="Pages" Width="80" DisplayMemberBinding="{Binding PageCount}"/>
+                                <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeLabel}"/>
+                                <GridViewColumn Header="Progress" Width="90" DisplayMemberBinding="{Binding ProgressLabel}"/>
+                                <GridViewColumn Header="Actions" Width="170">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Content="Open" Style="{StaticResource GhostButton}" Margin="0,0,6,0"
+                                                        Command="{Binding DataContext.OpenDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}"/>
+                                                <Button Content="Fav" Style="{StaticResource GhostButton}"
+                                                        Command="{Binding DataContext.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- Reader View -->
+        <Grid Grid.Row="1" Visibility="{Binding IsReadingView, Converter={StaticResource BoolToVis}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Reader Toolbar -->
+            <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
+                    Padding="12,8">
+                <WrapPanel VerticalAlignment="Center">
+                    <Button Content="Prev" Style="{StaticResource GhostButton}" Command="{Binding PrevPageCommand}" Margin="0,0,6,0"/>
+                    <TextBox Width="52" Text="{Binding CurrentPage, UpdateSourceTrigger=LostFocus}"
+                             Padding="6,4" TextAlignment="Center" Margin="0,0,4,0"/>
+                    <TextBlock Text="{Binding TotalPages, StringFormat='/ {0}'}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button Content="Next" Style="{StaticResource GhostButton}" Command="{Binding NextPageCommand}" Margin="0,0,14,0"/>
+
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding Toolbar.ShowZoomControls, Converter={StaticResource BoolToVis}}" Margin="0,0,14,0">
+                        <Button Content="-" Style="{StaticResource GhostButton}" Command="{Binding ZoomOutCommand}" Margin="0,0,4,0"/>
+                        <TextBlock Text="{Binding ZoomLabel}" VerticalAlignment="Center" Width="46" TextAlignment="Center"/>
+                        <Button Content="+" Style="{StaticResource GhostButton}" Command="{Binding ZoomInCommand}" Margin="4,0,6,0"/>
+                        <Button Content="Fit Width" Style="{StaticResource GhostButton}" Command="{Binding FitWidthCommand}" Margin="0,0,4,0"/>
+                        <Button Content="Fit Page" Style="{StaticResource GhostButton}" Command="{Binding FitPageCommand}"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding Toolbar.ShowAutoScroll, Converter={StaticResource BoolToVis}}" Margin="0,0,14,0">
+                        <Button Content="Scroll Fwd" Style="{StaticResource GhostButton}" Click="StartScrollForward_Click" Margin="0,0,4,0"/>
+                        <Button Content="Rev" Style="{StaticResource GhostButton}" Click="StartScrollReverse_Click" Margin="0,0,4,0"/>
+                        <Button Content="Stop" Style="{StaticResource GhostButton}" Click="StopAutoScroll_Click" Margin="0,0,6,0"/>
+                        <Slider Width="80" Minimum="10" Maximum="160" Value="{Binding AutoScrollSpeed}" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <Button Content="1 / 2 Page" Style="{StaticResource GhostButton}"
+                            Command="{Binding ToggleLayoutCommand}"
+                            Visibility="{Binding Toolbar.ShowLayoutToggle, Converter={StaticResource BoolToVis}}"
+                            Margin="0,0,6,0"/>
+                    <Button Content="Bookmark" Style="{StaticResource GhostButton}"
+                            Command="{Binding ToggleBookmarkCommand}"
+                            Visibility="{Binding Toolbar.ShowBookmarkButton, Converter={StaticResource BoolToVis}}"
+                            Margin="0,0,6,0"/>
+                    <Button Content="Copy Text" Style="{StaticResource GhostButton}"
+                            Command="{Binding CopyPageTextCommand}" Margin="0,0,6,0"/>
+                    <Button Content="Search" Style="{StaticResource GhostButton}"
+                            Command="{Binding ToggleSearchPanelCommand}"
+                            Visibility="{Binding Toolbar.ShowSearchButton, Converter={StaticResource BoolToVis}}"
+                            Margin="0,0,6,0"/>
+                    <Button Content="Appearance" Style="{StaticResource PrimaryButton}"
+                            Command="{Binding ToggleAppearancePanelCommand}" Margin="0,0,6,0"/>
+                    <Button Content="Fullscreen" Style="{StaticResource GhostButton}"
+                            Command="{Binding ToggleFullscreenCommand}"
+                            Visibility="{Binding Toolbar.ShowFullscreenButton, Converter={StaticResource BoolToVis}}"/>
+                </WrapPanel>
+            </Border>
+
+            <!-- Reader Body -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <ScrollViewer x:Name="ReaderScrollViewer" Grid.Column="0"
+                              Background="{DynamicResource ReaderCanvasBrush}"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              Padding="24">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Top">
+                        <Border Background="White" Margin="0,0,12,0" SnapsToDevicePixels="True">
+                            <Image Source="{Binding PrimaryPageImage}" Stretch="None"/>
+                        </Border>
+                        <Border Background="White" Visibility="{Binding IsTwoPage, Converter={StaticResource BoolToVis}}" SnapsToDevicePixels="True">
+                            <Image Source="{Binding SecondaryPageImage}" Stretch="None"/>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Dedicated Reading Appearance & Search Panel -->
+                <Border Grid.Column="1" Width="290" Background="{DynamicResource SidebarBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0"
+                        Padding="16"
+                        Visibility="{Binding IsAppearanceOpen, Converter={StaticResource BoolToVis}}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="Reading Appearance" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Text="Full-page pixel filters never modify the original PDF."
+                                       FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                                       TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                            <Button Content="Original" Style="{StaticResource GhostButton}" Margin="0,0,0,5"
+                                    Command="{Binding SetColorModeCommand}" CommandParameter="{x:Static models:PdfColorMode.Original}"/>
+                            <Button Content="Dark Mode" Style="{StaticResource GhostButton}" Margin="0,0,0,5"
+                                    Command="{Binding SetColorModeCommand}" CommandParameter="{x:Static models:PdfColorMode.Dark}"/>
+                            <Button Content="Full PDF Color Inversion" Style="{StaticResource GhostButton}" Margin="0,0,0,5"
+                                    Command="{Binding SetColorModeCommand}" CommandParameter="{x:Static models:PdfColorMode.FullInversion}"/>
+                            <Button Content="Sepia" Style="{StaticResource GhostButton}" Margin="0,0,0,5"
+                                    Command="{Binding SetColorModeCommand}" CommandParameter="{x:Static models:PdfColorMode.Sepia}"/>
+                            <Button Content="Grayscale" Style="{StaticResource GhostButton}" Margin="0,0,0,5"
+                                    Command="{Binding SetColorModeCommand}" CommandParameter="{x:Static models:PdfColorMode.Grayscale}"/>
+                            <Button Content="Eye Comfort" Style="{StaticResource GhostButton}" Margin="0,0,0,5"
+                                    Command="{Binding SetColorModeCommand}" CommandParameter="{x:Static models:PdfColorMode.EyeComfort}"/>
+                            <Button Content="Custom Reading Mode" Style="{StaticResource GhostButton}" Margin="0,0,0,14"
+                                    Command="{Binding SetColorModeCommand}" CommandParameter="{x:Static models:PdfColorMode.Custom}"/>
+
+                            <TextBlock Text="Filter Intensity" FontSize="12" Margin="0,0,0,4"/>
+                            <Slider Minimum="0" Maximum="1" Value="{Binding FilterIntensity}" Margin="0,0,0,10"/>
+
+                            <TextBlock Text="Eye Comfort Warmth" FontSize="12" Margin="0,0,0,4"/>
+                            <Slider Minimum="0" Maximum="1" Value="{Binding EyeComfortWarmth}" Margin="0,0,0,14"/>
+
+                            <TextBlock Text="Custom Mode Controls" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <CheckBox Content="Invert page first" IsChecked="{Binding CustomInvertFirst}" Margin="0,0,0,8"/>
+                            <TextBlock Text="Background Hex" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CustomBackgroundHex, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,2,0,8"/>
+                            <TextBlock Text="Text Tint Hex" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                            <TextBox Text="{Binding CustomForegroundHex, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,2,0,8"/>
+                            <TextBlock Text="Brightness" FontSize="12"/>
+                            <Slider Minimum="0.5" Maximum="1.6" Value="{Binding CustomBrightness}" Margin="0,2,0,8"/>
+                            <TextBlock Text="Contrast" FontSize="12"/>
+                            <Slider Minimum="0.5" Maximum="1.8" Value="{Binding CustomContrast}" Margin="0,2,0,8"/>
+                            <TextBlock Text="Saturation" FontSize="12"/>
+                            <Slider Minimum="0" Maximum="2.0" Value="{Binding CustomSaturation}" Margin="0,2,0,16"/>
+
+                            <TextBlock Text="Search Inside PDF" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBox Text="{Binding PdfSearchQuery, UpdateSourceTrigger=PropertyChanged}" Padding="6,5" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button Content="Find" Style="{StaticResource PrimaryButton}" Command="{Binding RunSearchCommand}" Margin="0,0,6,0"/>
+                                <Button Content="Prev" Style="{StaticResource GhostButton}" Command="{Binding PrevSearchHitCommand}" Margin="0,0,4,0"/>
+                                <Button Content="Next" Style="{StaticResource GhostButton}" Command="{Binding NextSearchHitCommand}"/>
+                            </StackPanel>
+                            <ListBox ItemsSource="{Binding SearchHits}" MaxHeight="160" Margin="0,0,0,14"
+                                     Background="{DynamicResource SurfaceBrush}"
+                                     BorderBrush="{DynamicResource BorderSubtleBrush}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="2,3">
+                                            <TextBlock Text="{Binding PageNumber, StringFormat='Page {0}'}" FontWeight="SemiBold" FontSize="11"/>
+                                            <TextBlock Text="{Binding Snippet}" FontSize="11" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextMutedBrush}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <TextBlock Text="Toolbar Controls" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <CheckBox Content="Zoom controls" IsChecked="{Binding Toolbar.ShowZoomControls}" Margin="0,0,0,4"/>
+                            <CheckBox Content="Auto-scroll controls" IsChecked="{Binding Toolbar.ShowAutoScroll}" Margin="0,0,0,4"/>
+                            <CheckBox Content="Single / Two page" IsChecked="{Binding Toolbar.ShowLayoutToggle}" Margin="0,0,0,4"/>
+                            <CheckBox Content="Bookmark button" IsChecked="{Binding Toolbar.ShowBookmarkButton}" Margin="0,0,0,4"/>
+                            <CheckBox Content="Fullscreen button" IsChecked="{Binding Toolbar.ShowFullscreenButton}"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Quiet Footer Status Line -->
+        <Border Grid.Row="2" Background="{DynamicResource SidebarBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
+                Padding="16,6">
+            <DockPanel>
+                <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                           DockPanel.Dock="Left"/>
+                <TextBlock Text="{Binding ProgressPercent, StringFormat='Reading progress: {0:0}%'}"
+                           FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                           DockPanel.Dock="Right"
+                           Visibility="{Binding IsReadingView, Converter={StaticResource BoolToVis}}"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

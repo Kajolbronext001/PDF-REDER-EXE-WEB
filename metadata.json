@@ -1,0 +1,6 @@
+{
+  "name": "FolioReader",
+  "description": "Lightweight offline PDF and ebook study reader with 7 full-page pixel color modes, library folders, bookmarks, search, and complete C# .NET 8 WPF Windows 11 source project.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
