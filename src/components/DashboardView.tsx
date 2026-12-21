@@ -223,7 +223,10 @@ export function DashboardView({
                 Study Library
               </h1>
               <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                {documents.length} PDFs indexed · {bookmarks.length} bookmarks · {totalPagesReadToday} pages read · {completedCount} finished
+                {documents.length} items indexed · {bookmarks.length} bookmarks · {totalPagesReadToday} pages read · {completedCount} finished
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Supports PDF, EPUB, CBZ, FB2, TXT, and Markdown (read-only)
               </p>
             </div>
 
@@ -250,7 +253,7 @@ export function DashboardView({
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-xs font-medium text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Upload className="w-4 h-4" />
-                Quick Open PDF
+                Open PDF / Book
               </button>
             </div>
           </div>
@@ -334,7 +337,7 @@ export function DashboardView({
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search PDFs by filename..."
+                  placeholder="Search PDFs and books..."
                   className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141821] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                 />
               </div>
@@ -356,7 +359,7 @@ export function DashboardView({
                   {visibleDocuments.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
-                        No PDFs match your current filter. Click Quick Open PDF or Add Folder to import files.
+                        No files match your current filter. Click Open PDF / Book or Add Folder to import PDF, EPUB, CBZ, FB2, TXT, or MD files.
                       </td>
                     </tr>
                   ) : (
@@ -378,6 +381,8 @@ export function DashboardView({
                                 {doc.name}
                               </div>
                               <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
+                                <span className="font-mono uppercase">{doc.format || 'pdf'}</span>
+                                <span aria-hidden="true">·</span>
                                 <span className="font-mono">{doc.fileName}</span>
                                 {bmCount > 0 && (
                                   <>

@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FolioReader.Infrastructure;
 using FolioReader.Models;
@@ -37,6 +39,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private ZoomFitMode _zoomFitMode = ZoomFitMode.FitWidth;
     private string _dashboardSection = "Recent";
     private PdfColorMode _lastNonOriginalDarkMode = PdfColorMode.Dark;
+    private List<string>? _bookTextPages;
+    private List<byte[]>? _cbzImagePages;
 
     public MainViewModel()
     {
@@ -191,8 +195,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Open PDF Document",
-            Filter = "PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*",
+            Title = "Open PDF or Ebook",
+            Filter = "Supported Books (*.pdf;*.epub;*.cbz;*.fb2;*.txt;*.md)|*.pdf;*.epub;*.cbz;*.fb2;*.txt;*.md;*.markdown|PDF Files (*.pdf)|*.pdf|EPUB Books (*.epub)|*.epub|Comic & Scanned Books (*.cbz)|*.cbz|All Files (*.*)|*.*",
             Multiselect = false
         };
         if (dialog.ShowDialog() == true)
@@ -253,10 +257,49 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void OpenDocument(string filePath, int? requestedPage = null)
     {
         ErrorMessage = string.Empty;
-        var (success, error, pageCount) = _renderer.OpenDocument(filePath);
-        if (!success)
+        _bookTextPages = null;
+        _cbzImagePages = null;
+        _renderer.CloseDocument();
+
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
+        int pageCount;
+
+        try
         {
-            ErrorMessage = error ?? "Unable to open PDF.";
+            if (ext == ".pdf")
+            {
+                var (success, error, pdfPages) = _renderer.OpenDocument(filePath);
+                if (!success)
+                {
+                    ErrorMessage = error ?? "Unable to open PDF.";
+                    return;
+                }
+                pageCount = pdfPages;
+            }
+            else if (ext == ".cbz")
+            {
+                _cbzImagePages = BookTextService.LoadCbzImagePages(filePath);
+                if (_cbzImagePages.Count == 0)
+                {
+                    ErrorMessage = "No page images found inside this CBZ archive.";
+                    return;
+                }
+                pageCount = _cbzImagePages.Count;
+            }
+            else if (BookTextService.IsSupportedBookFile(filePath))
+            {
+                _bookTextPages = BookTextService.LoadBookPages(filePath);
+                pageCount = Math.Max(1, _bookTextPages.Count);
+            }
+            else
+            {
+                ErrorMessage = $"Unsupported file format: {ext}";
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Unable to open file: {ex.Message}";
             return;
         }
 
@@ -429,7 +472,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         StatusMessage = "Searching document...";
         try
         {
-            var hits = await Task.Run(() => _renderer.SearchDocument(_pdfSearchQuery, token), token);
+            List<SearchHit> hits;
+            if (_bookTextPages != null)
+            {
+                hits = SearchBookTextPages(_bookTextPages, _pdfSearchQuery);
+            }
+            else if (_cbzImagePages != null)
+            {
+                hits = new List<SearchHit>();
+            }
+            else
+            {
+                hits = await Task.Run(() => _renderer.SearchDocument(_pdfSearchQuery, token), token);
+            }
             if (token.IsCancellationRequested) return;
 
             foreach (var h in hits) SearchHits.Add(h);
@@ -459,7 +514,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public void CopyCurrentPageText()
     {
-        string text = _renderer.ExtractPageText(_currentPage);
+        string text = _bookTextPages != null && _currentPage >= 1 && _currentPage <= _bookTextPages.Count
+            ? _bookTextPages[_currentPage - 1]
+            : _renderer.ExtractPageText(_currentPage);
         if (!string.IsNullOrWhiteSpace(text))
         {
             Clipboard.SetText(text);
@@ -476,11 +533,85 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (_activeDocument is null || _totalPages <= 0)
             return;
 
-        PrimaryPageImage = _renderer.RenderPage(_currentPage, _zoomFactor, _state.Appearance);
+        PrimaryPageImage = RenderSinglePage(_currentPage);
         if (_layoutMode == PageViewLayout.TwoPage && _currentPage + 1 <= _totalPages)
-            SecondaryPageImage = _renderer.RenderPage(_currentPage + 1, _zoomFactor, _state.Appearance);
+            SecondaryPageImage = RenderSinglePage(_currentPage + 1);
         else
             SecondaryPageImage = null;
+    }
+
+    private WriteableBitmap? RenderSinglePage(int pageNumber)
+    {
+        if (_cbzImagePages != null)
+        {
+            if (pageNumber < 1 || pageNumber > _cbzImagePages.Count) return null;
+            using var ms = new MemoryStream(_cbzImagePages[pageNumber - 1]);
+            var img = new BitmapImage();
+            img.BeginInit();
+            img.CacheOption = BitmapCacheOption.OnLoad;
+            img.StreamSource = ms;
+            img.EndInit();
+            img.Freeze();
+            var bgra = new FormatConvertedBitmap(img, PixelFormats.Bgra32, null, 0);
+            int stride = bgra.PixelWidth * 4;
+            byte[] pixels = new byte[stride * bgra.PixelHeight];
+            bgra.CopyPixels(pixels, stride, 0);
+            return ColorFilterProcessor.CreateFilteredBitmap(pixels, bgra.PixelWidth, bgra.PixelHeight, _state.Appearance);
+        }
+
+        if (_bookTextPages != null)
+        {
+            if (pageNumber < 1 || pageNumber > _bookTextPages.Count) return null;
+            int w = Math.Clamp((int)Math.Round(900 * _zoomFactor), 520, 2000);
+            int h = Math.Clamp((int)Math.Round(1240 * _zoomFactor), 720, 2600);
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, w, h));
+                double pad = 64 * _zoomFactor;
+                var formatted = new FormattedText(
+                    _bookTextPages[pageNumber - 1],
+                    CultureInfo.CurrentCulture,
+                    FlowDirection.LeftToRight,
+                    new Typeface("Segoe UI"),
+                    18 * _zoomFactor,
+                    new SolidColorBrush(Color.FromRgb(24, 28, 36)),
+                    VisualTreeHelper.GetDpi(visual).PixelsPerDip)
+                {
+                    MaxTextWidth = Math.Max(200, w - pad * 2),
+                    MaxTextHeight = Math.Max(200, h - pad * 2),
+                    LineHeight = 28 * _zoomFactor
+                };
+                dc.DrawText(formatted, new Point(pad, pad));
+            }
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(visual);
+            int stride = w * 4;
+            byte[] pixels = new byte[stride * h];
+            rtb.CopyPixels(pixels, stride, 0);
+            return ColorFilterProcessor.CreateFilteredBitmap(pixels, w, h, _state.Appearance);
+        }
+
+        return _renderer.RenderPage(pageNumber, _zoomFactor, _state.Appearance);
+    }
+
+    private static List<SearchHit> SearchBookTextPages(List<string> pages, string query)
+    {
+        var hits = new List<SearchHit>();
+        string needle = query.Trim();
+        for (int i = 0; i < pages.Count; i++)
+        {
+            int idx = pages[i].IndexOf(needle, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) continue;
+            int start = Math.Max(0, idx - 40);
+            int len = Math.Min(pages[i].Length - start, needle.Length + 80);
+            hits.Add(new SearchHit
+            {
+                PageNumber = i + 1,
+                Snippet = pages[i].Substring(start, len).Replace('\n', ' ').Trim()
+            });
+        }
+        return hits;
     }
 
     private void RefreshFilteredDocuments()

@@ -42,8 +42,16 @@ import {
   storePdfBytes,
 } from './lib/storage';
 import { getSamplePdfBytes } from './lib/samplePdfs';
+import {
+  detectBookFormat,
+  FILE_INPUT_ACCEPT,
+  parseBookBytes,
+  revokeParsedBook,
+  type ParsedBook,
+} from './lib/bookLoader';
 import { COLOR_MODE_META } from './lib/colorFilter';
 import { PdfPageView } from './components/PdfPageView';
+import { BookPageView } from './components/BookPageView';
 import { AppearancePanel } from './components/AppearancePanel';
 import { DashboardView } from './components/DashboardView';
 import { HistoryView } from './components/HistoryView';
@@ -58,6 +66,7 @@ export default function App() {
   const [route, setRoute] = useState<AppRoute>('library');
   const [activeDoc, setActiveDoc] = useState<LibraryDocument | null>(null);
   const [pdfProxy, setPdfProxy] = useState<PDFDocumentProxy | null>(null);
+  const [parsedBook, setParsedBook] = useState<ParsedBook | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -85,6 +94,8 @@ export default function App() {
   const pageTextCacheRef = useRef<Map<number, string>>(new Map());
   const dirHandlesRef = useRef<DirectoryHandleMap>(new Map());
   const toastTimerRef = useRef<number | null>(null);
+  const totalPages = pdfProxy ? pdfProxy.numPages : parsedBook ? parsedBook.pages.length : 0;
+  const hasActiveDocument = Boolean(pdfProxy || parsedBook);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -114,7 +125,7 @@ export default function App() {
 
   // Smooth continuous auto-scroll loop
   useEffect(() => {
-    if (scrollDir === 0 || route !== 'reader' || !pdfProxy) return;
+    if (scrollDir === 0 || route !== 'reader' || totalPages === 0) return;
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -129,8 +140,8 @@ export default function App() {
         const nextTop = el.scrollTop + delta;
 
         if (scrollDir > 0 && nextTop >= maxScroll) {
-          if (currentPage < pdfProxy.numPages) {
-            setCurrentPage((p) => Math.min(pdfProxy.numPages, p + (layout === 'double' ? 2 : 1)));
+          if (currentPage < totalPages) {
+            setCurrentPage((p) => Math.min(totalPages, p + (layout === 'double' ? 2 : 1)));
             el.scrollTop = 0;
           } else {
             setScrollDir(0);
@@ -153,17 +164,17 @@ export default function App() {
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [scrollDir, state.autoScrollSpeed, route, pdfProxy, currentPage, layout]);
+  }, [scrollDir, state.autoScrollSpeed, route, totalPages, currentPage, layout]);
 
   // Save reading position whenever active page changes
   useEffect(() => {
-    if (!activeDoc || !pdfProxy) return;
+    if (!activeDoc || totalPages === 0) return;
     setState((prev) => {
       const docs = prev.documents.map((d) =>
         d.id === activeDoc.id
           ? {
               ...d,
-              pageCount: pdfProxy.numPages,
+              pageCount: totalPages,
               lastPage: currentPage,
               lastOpenedAt: new Date().toISOString(),
             }
@@ -171,12 +182,12 @@ export default function App() {
       );
       const history = prev.history.map((h, i) =>
         i === 0 && h.docId === activeDoc.id
-          ? { ...h, lastPage: currentPage, pageCount: pdfProxy.numPages, openedAt: new Date().toISOString() }
+          ? { ...h, lastPage: currentPage, pageCount: totalPages, openedAt: new Date().toISOString() }
           : h
       );
       return { ...prev, documents: docs, history };
     });
-  }, [currentPage, activeDoc, pdfProxy]);
+  }, [currentPage, activeDoc, totalPages]);
 
   const openPdfFromBytes = useCallback(
     async (doc: LibraryDocument, bytes: ArrayBuffer, startPage?: number) => {
@@ -187,18 +198,39 @@ export default function App() {
       setActiveMatchIdx(-1);
       pageTextCacheRef.current.clear();
 
+      const format = doc.format || detectBookFormat(doc.fileName) || 'pdf';
+
       try {
-        const loadingTask = pdfjsLib.getDocument({ data: bytes.slice(0) });
-        const loaded = await loadingTask.promise;
-        const pageCount = loaded.numPages;
+        let pageCount = 0;
+        let nextPdf: PDFDocumentProxy | null = null;
+        let nextBook: ParsedBook | null = null;
+
+        if (format === 'pdf') {
+          const loadingTask = pdfjsLib.getDocument({ data: bytes.slice(0) });
+          nextPdf = await loadingTask.promise;
+          pageCount = nextPdf.numPages;
+        } else {
+          nextBook = await parseBookBytes(format, bytes, doc.name);
+          pageCount = nextBook.pages.length;
+          nextBook.pages.forEach((p) => {
+            if (p.plainText) pageTextCacheRef.current.set(p.pageNumber, p.plainText);
+          });
+        }
+
         const targetPage = Math.max(1, Math.min(pageCount, startPage ?? doc.lastPage ?? 1));
 
         setPdfProxy((prev) => {
           prev?.cleanup();
-          return loaded;
+          return nextPdf;
         });
+        setParsedBook((prev) => {
+          revokeParsedBook(prev);
+          return nextBook;
+        });
+
         const updatedDoc: LibraryDocument = {
           ...doc,
+          format,
           pageCount,
           sizeBytes: doc.sizeBytes || bytes.byteLength,
           lastPage: targetPage,
@@ -232,8 +264,8 @@ export default function App() {
         const msg =
           err instanceof Error
             ? err.message
-            : 'This PDF file appears corrupted, encrypted, or unsupported.';
-        setErrorBanner(`Unable to open PDF: ${msg}`);
+            : 'This file appears corrupted, encrypted, or unsupported.';
+        setErrorBanner(`Unable to open ${format.toUpperCase()} file: ${msg}`);
       } finally {
         setLoadingDoc(false);
       }
@@ -262,10 +294,10 @@ export default function App() {
   );
 
   const importFiles = useCallback(
-    async (fileList: File[], folderName = 'Imported PDFs', folderId = 'folder-imported', autoOpenFirst = false) => {
-      const pdfs = fileList.filter((f) => f.name.toLowerCase().endsWith('.pdf'));
-      if (pdfs.length === 0) {
-        showToast('No PDF files were found in that selection.');
+    async (fileList: File[], folderName = 'Imported Books', folderId = 'folder-imported', autoOpenFirst = false) => {
+      const supported = fileList.filter((f) => detectBookFormat(f.name) !== null);
+      if (supported.length === 0) {
+        showToast('No supported files (.pdf, .epub, .cbz, .fb2, .txt, .md) found.');
         return;
       }
 
@@ -273,25 +305,37 @@ export default function App() {
       const newDocs: LibraryDocument[] = [];
       let firstBytes: ArrayBuffer | null = null;
 
-      for (const file of pdfs) {
+      for (const file of supported) {
+        const format = detectBookFormat(file.name)!;
         const bytes = await file.arrayBuffer();
-        const id = `pdf-${file.name}-${file.size}-${file.lastModified}`;
+        const id = `${format}-${file.name}-${file.size}-${file.lastModified}`;
         await storePdfBytes(id, bytes);
 
         let pageCount = 0;
-        try {
-          const probeTask = pdfjsLib.getDocument({ data: bytes.slice(0) });
-          const probe = await probeTask.promise;
-          pageCount = probe.numPages;
-          await probeTask.destroy();
-        } catch {
-          // Will report gracefully when opened
+        if (format === 'pdf') {
+          try {
+            const probeTask = pdfjsLib.getDocument({ data: bytes.slice(0) });
+            const probe = await probeTask.promise;
+            pageCount = probe.numPages;
+            await probeTask.destroy();
+          } catch {
+            // Will report gracefully when opened
+          }
+        } else {
+          try {
+            const parsed = await parseBookBytes(format, bytes, file.name.replace(/\.[^.]+$/, ''));
+            pageCount = parsed.pages.length;
+            revokeParsedBook(parsed);
+          } catch {
+            // Will report gracefully when opened
+          }
         }
 
         const doc: LibraryDocument = {
           id,
-          name: file.name.replace(/\.pdf$/i, ''),
+          name: file.name.replace(/\.(pdf|epub|cbz|fb2|txt|md|markdown)$/i, ''),
           fileName: file.name,
+          format,
           folderId,
           folderName,
           sizeBytes: file.size,
@@ -338,7 +382,7 @@ export default function App() {
       if (autoOpenFirst && newDocs[0] && firstBytes) {
         await openPdfFromBytes(newDocs[0], firstBytes, 1);
       } else {
-        showToast(`Indexed ${newDocs.length} PDF ${newDocs.length === 1 ? 'file' : 'files'} in ${folderName}.`);
+        showToast(`Indexed ${newDocs.length} ${newDocs.length === 1 ? 'file' : 'files'} in ${folderName}.`);
       }
     },
     [openPdfFromBytes, showToast]
@@ -354,7 +398,7 @@ export default function App() {
         dirHandlesRef.current.set(folderId, handle);
         const collected: File[] = [];
         for await (const [, entry] of (handle as unknown as { entries: () => AsyncIterable<[string, FileSystemHandle]> }).entries()) {
-          if (entry.kind === 'file' && entry.name.toLowerCase().endsWith('.pdf')) {
+          if (entry.kind === 'file' && detectBookFormat(entry.name) !== null) {
             const file = await (entry as FileSystemFileHandle).getFile();
             collected.push(file);
           }
@@ -374,7 +418,7 @@ export default function App() {
       try {
         const collected: File[] = [];
         for await (const [, entry] of (handle as unknown as { entries: () => AsyncIterable<[string, FileSystemHandle]> }).entries()) {
-          if (entry.kind === 'file' && entry.name.toLowerCase().endsWith('.pdf')) {
+          if (entry.kind === 'file' && detectBookFormat(entry.name) !== null) {
             const file = await (entry as FileSystemFileHandle).getFile();
             collected.push(file);
           }
@@ -444,7 +488,7 @@ export default function App() {
   }, [activeDoc, currentPage, showToast]);
 
   const handleSearch = useCallback(async () => {
-    if (!pdfProxy || !searchQuery.trim()) {
+    if (!hasActiveDocument || !searchQuery.trim()) {
       setSearchMatches([]);
       setActiveMatchIdx(-1);
       return;
@@ -455,35 +499,50 @@ export default function App() {
     const matches: SearchMatch[] = [];
 
     try {
-      for (let p = 1; p <= pdfProxy.numPages; p++) {
-        const page = await pdfProxy.getPage(p);
-        const vp = page.getViewport({ scale: 1 });
-        const content = await page.getTextContent();
-        const items = content.items.filter((i): i is typeof i & { str: string; transform: number[]; width: number; height: number } => 'str' in i && Boolean(i.str));
-        const joined = items.map((i) => i.str).join(' ');
-        const lower = joined.toLowerCase();
-        const idx = lower.indexOf(needle);
-        if (idx === -1) continue;
+      if (pdfProxy) {
+        for (let p = 1; p <= pdfProxy.numPages; p++) {
+          const page = await pdfProxy.getPage(p);
+          const vp = page.getViewport({ scale: 1 });
+          const content = await page.getTextContent();
+          const items = content.items.filter(
+            (i): i is typeof i & { str: string; transform: number[]; width: number; height: number } =>
+              'str' in i && Boolean(i.str)
+          );
+          const joined = items.map((i) => i.str).join(' ');
+          const lower = joined.toLowerCase();
+          const idx = lower.indexOf(needle);
+          if (idx === -1) continue;
 
-        const rects: SearchRect[] = [];
-        for (const item of items) {
-          const itemLower = item.str.toLowerCase();
-          if (tokens.some((t) => itemLower.includes(t)) && itemLower.trim().length > 0) {
-            const [vx, vy] = vp.convertToViewportPoint(item.transform[4], item.transform[5]);
-            const fh = Math.max(8, Math.hypot(item.transform[2], item.transform[3]));
-            rects.push({
-              x: Math.max(0, vx / vp.width),
-              y: Math.max(0, (vy - fh * 0.9) / vp.height),
-              width: Math.min(1, Math.max(0.02, item.width / vp.width)),
-              height: Math.min(1, (fh * 1.15) / vp.height),
-            });
+          const rects: SearchRect[] = [];
+          for (const item of items) {
+            const itemLower = item.str.toLowerCase();
+            if (tokens.some((t) => itemLower.includes(t)) && itemLower.trim().length > 0) {
+              const [vx, vy] = vp.convertToViewportPoint(item.transform[4], item.transform[5]);
+              const fh = Math.max(8, Math.hypot(item.transform[2], item.transform[3]));
+              rects.push({
+                x: Math.max(0, vx / vp.width),
+                y: Math.max(0, (vy - fh * 0.9) / vp.height),
+                width: Math.min(1, Math.max(0.02, item.width / vp.width)),
+                height: Math.min(1, (fh * 1.15) / vp.height),
+              });
+            }
           }
-        }
 
-        const start = Math.max(0, idx - 38);
-        const end = Math.min(joined.length, idx + needle.length + 52);
-        const snippet = `${start > 0 ? '…' : ''}${joined.slice(start, end).trim()}${end < joined.length ? '…' : ''}`;
-        matches.push({ pageNumber: p, snippet, rects });
+          const start = Math.max(0, idx - 38);
+          const end = Math.min(joined.length, idx + needle.length + 52);
+          const snippet = `${start > 0 ? '…' : ''}${joined.slice(start, end).trim()}${end < joined.length ? '…' : ''}`;
+          matches.push({ pageNumber: p, snippet, rects });
+        }
+      } else if (parsedBook) {
+        for (const page of parsedBook.pages) {
+          const lower = page.plainText.toLowerCase();
+          const idx = lower.indexOf(needle);
+          if (idx === -1) continue;
+          const start = Math.max(0, idx - 38);
+          const end = Math.min(page.plainText.length, idx + needle.length + 52);
+          const snippet = `${start > 0 ? '…' : ''}${page.plainText.slice(start, end).trim()}${end < page.plainText.length ? '…' : ''}`;
+          matches.push({ pageNumber: page.pageNumber, snippet, rects: [] });
+        }
       }
 
       setSearchMatches(matches);
@@ -493,12 +552,12 @@ export default function App() {
         showToast(`Found matches on ${matches.length} page(s).`);
       } else {
         setActiveMatchIdx(-1);
-        showToast('No matching text found in this PDF.');
+        showToast('No matching text found in this document.');
       }
     } finally {
       setSearching(false);
     }
-  }, [pdfProxy, searchQuery, showToast]);
+  }, [hasActiveDocument, pdfProxy, parsedBook, searchQuery, showToast]);
 
   const moveSearchHit = useCallback(
     (delta: number) => {
@@ -591,12 +650,12 @@ export default function App() {
         return;
       }
 
-      if (inInput || route !== 'reader' || !pdfProxy) return;
+      if (inInput || route !== 'reader' || totalPages === 0) return;
 
       const step = layout === 'double' ? 2 : 1;
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         e.preventDefault();
-        setCurrentPage((p) => Math.min(pdfProxy.numPages, p + step));
+        setCurrentPage((p) => Math.min(totalPages, p + step));
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
         setCurrentPage((p) => Math.max(1, p - step));
@@ -614,7 +673,7 @@ export default function App() {
   }, [
     route,
     activeDoc,
-    pdfProxy,
+    totalPages,
     layout,
     isFullscreen,
     handleToggleOriginalDark,
@@ -626,14 +685,14 @@ export default function App() {
     ? state.bookmarks.some((b) => b.docId === activeDoc.id && b.pageNumber === currentPage)
     : false;
 
-  const progressPct = pdfProxy ? Math.round((currentPage / pdfProxy.numPages) * 100) : 0;
+  const progressPct = totalPages > 0 ? Math.round((currentPage / totalPages) * 100) : 0;
   const activeModeLabel = COLOR_MODE_META.find((m) => m.id === state.appearance.mode)?.label ?? 'Original';
 
   const getMatchRectsForPage = (pageNum: number) =>
     searchMatches.find((m) => m.pageNumber === pageNum)?.rects ?? [];
 
   const handleOpenReaderTab = () => {
-    if (activeDoc && pdfProxy) {
+    if (activeDoc && hasActiveDocument) {
       setRoute('reader');
     } else if (state.documents[0]) {
       handleOpenDocument(state.documents[0]);
@@ -642,23 +701,23 @@ export default function App() {
 
   return (
     <div className="h-screen w-full flex flex-col bg-[#F4F6F9] dark:bg-[#0D1015] text-slate-900 dark:text-slate-100 overflow-hidden">
-      {/* Hidden native pickers */}
+      {/* Hidden native pickers (PDF, EPUB, CBZ, FB2, TXT, Markdown) */}
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,application/pdf"
+        accept={FILE_INPUT_ACCEPT}
         multiple
         className="hidden"
         onChange={(e) => {
           const files = e.target.files ? Array.from(e.target.files) : [];
-          if (files.length > 0) importFiles(files, 'Opened PDFs', 'folder-opened', true);
+          if (files.length > 0) importFiles(files, 'Opened Books', 'folder-opened', true);
           e.target.value = '';
         }}
       />
       <input
         ref={folderInputRef}
         type="file"
-        accept=".pdf,application/pdf"
+        accept={FILE_INPUT_ACCEPT}
         multiple
         className="hidden"
         {...({ webkitdirectory: '' } as Record<string, string>)}
@@ -715,7 +774,7 @@ export default function App() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              Open PDF
+              Open Book
             </button>
           </div>
         </header>
@@ -797,7 +856,7 @@ export default function App() {
             <div className="flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
-                disabled={!pdfProxy || currentPage <= 1}
+                disabled={!hasActiveDocument || currentPage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - (layout === 'double' ? 2 : 1)))}
                 className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
                 title="Previous page"
@@ -808,8 +867,8 @@ export default function App() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   const num = parseInt(pageInput, 10);
-                  if (pdfProxy && !Number.isNaN(num)) {
-                    setCurrentPage(Math.max(1, Math.min(pdfProxy.numPages, num)));
+                  if (totalPages > 0 && !Number.isNaN(num)) {
+                    setCurrentPage(Math.max(1, Math.min(totalPages, num)));
                   }
                 }}
                 className="flex items-center gap-1.5 text-xs"
@@ -823,15 +882,15 @@ export default function App() {
                   aria-label="Current page number"
                 />
                 <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                  / {pdfProxy?.numPages ?? '—'}
+                  / {totalPages > 0 ? totalPages : '—'}
                 </span>
               </form>
               <button
                 type="button"
-                disabled={!pdfProxy || currentPage >= pdfProxy.numPages}
+                disabled={!hasActiveDocument || currentPage >= totalPages}
                 onClick={() =>
                   setCurrentPage((p) =>
-                    pdfProxy ? Math.min(pdfProxy.numPages, p + (layout === 'double' ? 2 : 1)) : p
+                    totalPages > 0 ? Math.min(totalPages, p + (layout === 'double' ? 2 : 1)) : p
                   )
                 }
                 className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
@@ -1091,13 +1150,13 @@ export default function App() {
             >
               {loadingDoc ? (
                 <div className="h-full flex items-center justify-center text-sm text-slate-600 dark:text-slate-400">
-                  Loading PDF document…
+                  Loading document…
                 </div>
-              ) : !pdfProxy ? (
+              ) : !hasActiveDocument ? (
                 <div className="h-full flex flex-col items-center justify-center gap-4 text-center max-w-md mx-auto">
                   <BookOpen className="w-10 h-10 text-slate-400" />
                   <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Open a PDF from your computer or choose one from your study library to start reading.
+                    Open a PDF, EPUB, CBZ, FB2, TXT, or Markdown book from your computer or choose one from your study library.
                   </p>
                   <button
                     type="button"
@@ -1107,7 +1166,7 @@ export default function App() {
                     Go to Library
                   </button>
                 </div>
-              ) : (
+              ) : pdfProxy ? (
                 <div className="flex items-start justify-center gap-5 min-w-fit">
                   <PdfPageView
                     pdfDoc={pdfProxy}
@@ -1130,7 +1189,24 @@ export default function App() {
                     />
                   )}
                 </div>
-              )}
+              ) : parsedBook && parsedBook.pages[currentPage - 1] ? (
+                <div className="flex items-start justify-center gap-5 min-w-fit">
+                  <BookPageView
+                    page={parsedBook.pages[currentPage - 1]}
+                    scale={scale}
+                    appearance={state.appearance}
+                    searchQuery={searchQuery}
+                  />
+                  {layout === 'double' && parsedBook.pages[currentPage] && (
+                    <BookPageView
+                      page={parsedBook.pages[currentPage]}
+                      scale={scale}
+                      appearance={state.appearance}
+                      searchQuery={searchQuery}
+                    />
+                  )}
+                </div>
+              ) : null}
             </div>
 
             {isAppearanceOpen && (
@@ -1159,12 +1235,12 @@ export default function App() {
           <div className="flex items-center gap-3 min-w-0 truncate">
             {toast ? (
               <span className="text-slate-800 dark:text-slate-200 font-medium">{toast}</span>
-            ) : route === 'reader' && activeDoc && pdfProxy ? (
+            ) : route === 'reader' && activeDoc && totalPages > 0 ? (
               <span className="truncate">
-                {activeDoc.name} · Page {currentPage} of {pdfProxy.numPages} · {progressPct}% · {activeModeLabel}
+                {activeDoc.name} · Page {currentPage} of {totalPages} · {progressPct}% · {activeModeLabel}
               </span>
             ) : (
-              <span>FolioReader · Offline Read-Only Study Reader</span>
+              <span>FolioReader · PDF, EPUB, CBZ, FB2, TXT &amp; Markdown Study Reader</span>
             )}
           </div>
 

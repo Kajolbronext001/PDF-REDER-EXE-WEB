@@ -24,12 +24,12 @@ public sealed class LibraryScannerService
                 IEnumerable<string> files;
                 try
                 {
-                    files = Directory.EnumerateFiles(folder.Path, "*.pdf", new EnumerationOptions
+                    files = Directory.EnumerateFiles(folder.Path, "*.*", new EnumerationOptions
                     {
                         RecurseSubdirectories = true,
                         IgnoreInaccessible = true,
                         MatchCasing = MatchCasing.CaseInsensitive
-                    });
+                    }).Where(BookTextService.IsSupportedBookFile);
                 }
                 catch
                 {

@@ -40,10 +40,13 @@ export interface LibraryFolder {
   hasNativeHandle?: boolean;
 }
 
+export type BookFormat = 'pdf' | 'epub' | 'cbz' | 'fb2' | 'txt' | 'md';
+
 export interface LibraryDocument {
   id: string;
   name: string;
   fileName: string;
+  format?: BookFormat;
   folderId: string;
   folderName: string;
   sizeBytes: number;

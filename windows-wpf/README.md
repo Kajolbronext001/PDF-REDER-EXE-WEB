@@ -3,7 +3,8 @@
 Lightweight, fast, strictly read-only Windows 11 desktop PDF reader built with **C# .NET 8** and **WPF**.
 
 ## Key Features
-- **Home Dashboard**: Recently opened PDFs, Continue Reading progress cards, Reading History, Favourites, Bookmark Library, Quick Open, and multi-folder PDF scanning.
+- **Supported Formats (Read-Only)**: PDF, EPUB, CBZ (scanned/comic image archives), FB2, TXT, and Markdown.
+- **Home Dashboard**: Recently opened PDFs and books, Continue Reading progress cards, Reading History, Favourites, Bookmark Library, Quick Open, and multi-folder scanning.
 - **7 Full-Page PDF Color Modes** (pixel-level BGRA processing on text, images, scans, charts & diagrams — never alters the original PDF):
   1. Original
   2. Dark Mode
