@@ -1,7 +1,7 @@
 ; Inno Setup 6 script producing standalone Windows 11 x64 installer: PDFReader_Setup.exe
 #define MyAppName "FolioReader"
 #define MyAppVersion "1.0.0"
-#define MyAppPublisher "FolioReader Study Tools"
+#define MyAppPublisher "Kajol Sardar + Ai"
 #define MyAppExeName "FolioReader.exe"
 
 [Setup]
@@ -21,6 +21,7 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequiredOverridesAllowed=dialog
+SetupIconFile=..\FolioReader\Assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]

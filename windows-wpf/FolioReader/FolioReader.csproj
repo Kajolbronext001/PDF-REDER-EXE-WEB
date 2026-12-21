@@ -12,11 +12,17 @@
     <AssemblyName>FolioReader</AssemblyName>
     <RootNamespace>FolioReader</RootNamespace>
     <Version>1.0.0</Version>
-    <Authors>FolioReader Study Tools</Authors>
+    <Authors>Kajol Sardar + Ai</Authors>
     <Description>Lightweight offline Windows 11 PDF and Ebook Study Reader with full-page color filters.</Description>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <PublishSingleFile>false</PublishSingleFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.png" />
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Docnet.Core" Version="2.6.0" />

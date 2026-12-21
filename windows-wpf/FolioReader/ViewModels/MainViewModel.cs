@@ -26,7 +26,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private int _totalPages;
     private double _zoomFactor = 1.0;
     private bool _isReadingView;
-    private bool _isAppearanceOpen = true;
+    private bool _isAppearanceOpen = false;
     private bool _isSearchOpen;
     private bool _isToolbarConfigOpen;
     private bool _isFullscreen;

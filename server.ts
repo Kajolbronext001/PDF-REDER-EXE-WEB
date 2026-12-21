@@ -42,11 +42,13 @@ async function startServer() {
 
   app.get('/api/wpf-files', (_req, res) => {
     try {
-      const files = collectFiles(WPF_ROOT, WPF_ROOT).map((f) => ({
-        path: f.relativePath,
-        size: f.size,
-        content: fs.readFileSync(f.absolutePath, 'utf-8'),
-      }));
+      const files = collectFiles(WPF_ROOT, WPF_ROOT)
+        .filter((f) => !/\.(ico|png|jpg|jpeg|wav|exe)$/i.test(f.relativePath))
+        .map((f) => ({
+          path: f.relativePath,
+          size: f.size,
+          content: fs.readFileSync(f.absolutePath, 'utf-8'),
+        }));
       res.json({
         projectName: 'FolioReader (.NET 8 WPF, Windows 11 x64)',
         installerOutputName: 'PDFReader_Setup.exe',
